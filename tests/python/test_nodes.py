@@ -249,3 +249,21 @@ class TestAPIScenarioDocumentation:
         for t in outputs:
             assert t.shape == (1, 768, 512, 3)
             assert float(t.max()) == 0.0
+
+
+def test_depth_guide_preserves_map_and_portrait_dimensions():
+    depth = np.zeros((1, 1280, 720, 3), dtype=np.float32)
+    depth[:, 500] = 1
+    image, width, height = _n_mod.MannequinDepthGuide().prepare(depth)
+    assert image is depth
+    assert (width, height) == (720, 1280)
+
+
+def test_depth_guide_rejects_missing_frame_and_unaligned_size():
+    depth = np.zeros((2, 64, 80, 3), dtype=np.float32)
+    depth[0, 10] = 1
+    guide = _n_mod.MannequinDepthGuide()
+    with pytest.raises(ValueError, match="Close & Save"):
+        guide.prepare(depth)
+    with pytest.raises(ValueError, match="divisible"):
+        guide.prepare(depth[:, :, :-1])

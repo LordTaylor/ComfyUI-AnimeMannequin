@@ -74,3 +74,13 @@ bash deploy.sh      # deploy to local ComfyUI instance
 ## License
 
 MIT
+
+## MOSS depth workflow
+
+1. Set Anime Mannequin to 720 × 1280, open the editor, pose and use **Close & Save**.
+2. Connect its depth output to **Mannequin Depth Guide (MOSS)**. Wire the guide's width and height to EmptyFlux2LatentImage and depth to MOSSImageControl's depth_map. Preview the depth output to check framing.
+3. Load the MOSS color/depth control adapter with LoraLoaderModelOnly on the MOSS SFT model alongside your style LoRAs. Connect both conditioning outputs from MOSSImageControl to the sampler. Start with strength 1 and end_percent 0.8.
+
+The guide rejects uniform maps and sizes that are not multiples of 16. Each editor save gets separate PNG files in ComfyUI input. Keep these files with your workflow, or reopen the editor and save again after moving it. Previous saves remain on disk. For API workflows, a nonempty scene input takes precedence over uploaded maps. Leave it empty for editor captures.
+
+For server-side scene rendering install Node.js and run `npm ci --omit=dev` in the plugin directory to install canvas.

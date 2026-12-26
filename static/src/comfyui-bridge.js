@@ -136,6 +136,13 @@ export class ComfyuiBridge {
                     break;
 
                 // ── Capture ──────────────────────────────────────────────────
+                case 'CaptureSnapshot':
+                    // Both operations are synchronous, so input cannot interleave.
+                    result = {
+                        images: this._renderer.captureImages(),
+                        scene: this._editor.getSceneData(),
+                    };
+                    break;
                 case 'MakeImages':
                     result = this._renderer.captureImages();
                     break;
@@ -163,11 +170,11 @@ export class ComfyuiBridge {
                             'GetBoneRotation','RotateBone','SetBones',
                             'GetCamera','SetCamera',
                             'SetGender',
-                            'MakeImages',
+                            'MakeImages','CaptureSnapshot',
                             'RandomPose',
                             'GetBoneNames','GetSkeleton','GetCapabilities',
                         ],
-                        timeoutHints: { MakeImages: 20000, SetGender: 15000 },
+                        timeoutHints: { CaptureSnapshot: 20000, MakeImages: 20000, SetGender: 15000 },
                     };
                     break;
 
