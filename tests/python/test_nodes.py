@@ -267,3 +267,8 @@ def test_depth_guide_rejects_missing_frame_and_unaligned_size():
         guide.prepare(depth)
     with pytest.raises(ValueError, match="divisible"):
         guide.prepare(depth[:, :, :-1])
+
+
+def test_headless_duo_never_silently_drops_the_second_actor():
+    with pytest.raises(ValueError, match="two actors"):
+        AnimeMannequinNode().get_outputs(720, 1280, scene='{"partner":{"gender":"M"}}')

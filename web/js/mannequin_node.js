@@ -39,7 +39,7 @@ function invoke(iframeWin, method, payload = [], timeoutMs = 5000) {
             if (d?.cmd === "mannequin" && d?.requestId === requestId) {
                 window.removeEventListener("message", handler);
                 clearTimeout(timer);
-                if (d.type === "error") reject(new Error(d.error));
+                if (d.type === "error") reject(new Error(d.error?.message ?? String(d.error)));
                 else resolve(d.payload);
             }
         }
@@ -111,7 +111,7 @@ function openMannequinModal(node) {
 
     // Build iframe URL
     let src = `${EDITOR_URL}?mode=comfyui&gender=${g}`;
-    if (savedScene) src += `&scene=${encodeURIComponent(savedScene)}`;
+    if (savedScene) src += `#scene=${encodeURIComponent(savedScene)}`;
 
     const iframe = document.createElement("iframe");
     iframe.src = src;

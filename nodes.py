@@ -141,6 +141,7 @@ class AnimeMannequinNode:
     ):
         # ── Path 1: scene JSON provided → server-side render ────────────────
         if scene.strip():
+            scene_obj = None
             # Patch gender into scene JSON if not already set
             try:
                 scene_obj = json.loads(scene)
@@ -150,6 +151,8 @@ class AnimeMannequinNode:
             except Exception:
                 scene_str = scene
 
+            if isinstance(scene_obj, dict) and scene_obj.get("partner"):
+                raise ValueError("For two actors, open Mannequin Editor and use Close & Save to capture both rigs.")
             rendered = _render_from_scene(scene_str, width, height)
             if rendered:
                 # headless_render.js uses FK convention: R arm at +X → right side of image

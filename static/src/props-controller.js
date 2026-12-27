@@ -13,7 +13,7 @@ export class PropsController {
     }
 
     /** Load geometry for a prop state and attach it; track as missing if unavailable. */
-    async realize(propState) {
+    async realize(propState, root = this._renderer.mannequinRoot) {
         let obj = null;
         try {
             if (propState.source === 'lib') {
@@ -25,9 +25,15 @@ export class PropsController {
         } catch {
             obj = null;
         }
+        const owner = (this._renderer.actors ?? [this._renderer]).find(a => a.mannequinRoot === root);
+        if (!owner) return;
+        const props = owner.savedProps ?? owner._store?.getState().props;
+        const current = props ? props.find(p => p.id === propState.id) : propState;
+        if (!current) return;
         if (obj) {
             this._missing.delete(propState.id);
-            this._renderer.attachProp(propState, obj);
+            owner.attachProp(current, obj);
+            this._renderer.markDirty?.();
         } else {
             this._missing.set(propState.id, { ...propState });
         }
@@ -35,8 +41,9 @@ export class PropsController {
 
     /** Register an uploaded GLB (cache it) then realize. */
     async addUpload(propState, arrayBuffer) {
+        const root = this._renderer.mannequinRoot;
         await this._putPropBlob(propState.ref, arrayBuffer);
-        await this.realize(propState);
+        await this.realize(propState, root);
     }
 
     /** Remove a prop from the scene and forget any missing record. */

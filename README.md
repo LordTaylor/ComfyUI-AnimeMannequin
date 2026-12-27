@@ -84,3 +84,11 @@ MIT
 The guide rejects uniform maps and sizes that are not multiples of 16. Each editor save gets separate PNG files in ComfyUI input. Keep these files with your workflow, or reopen the editor and save again after moving it. Previous saves remain on disk. For API workflows, a nonempty scene input takes precedence over uploaded maps. Leave it empty for editor captures.
 
 For server-side scene rendering install Node.js and run `npm ci --omit=dev` in the plugin directory to install canvas.
+
+## Two actors on one stage
+
+- **+ B** adds a second rig. Select **A** or **B** before editing joints, gender, props, position, depth, turn or size. The camera and output frame are shared. Custom GLB files are session-only. Reopening a saved scene uses the built-in fallback model for those slots. Use **− B** to remove B.
+- **Duel** replaces both poses and positions with a jab and a guard, resets the camera and clears pose histories. Use **Previous scene** to swap back after Duel or loading a full scene. This backup is in memory only. Save in **Poses** for longer-term storage. The combat section also has a front kick.
+- **Plant feet** lowers the rig to the floor and pins both ankles with two-bone IK. Targets beyond leg reach are clamped. Moving the whole actor repositions the anchors. Unlock before posing a kick.
+- **Fit photo** estimates torso and limb directions from one or two people. A single detection applies to the selected actor. Two detections map left to A and right to B. Use full-body photos and adjust overlap, distance, hands and feet manually. Inference runs in the browser. Install the optional local MediaPipe runtime and model with Node 22, `npm ci --omit=dev` and `node scripts/install-photo.mjs` from the plugin directory. The script downloads the Google Pose Landmarker Lite model and checks its SHA-256. These files stay outside Git.
+- Use **Close & Save** to bake both actors into the PNG maps for ComfyUI. The node stores the editable scene with the workflow. Reopen and save again after changing aspect ratio or moving to a server without the PNGs. The separate headless JSON renderer supports one actor only. For API generation use the saved PNG inputs with an empty scene field.
