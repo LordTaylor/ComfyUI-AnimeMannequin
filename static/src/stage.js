@@ -119,6 +119,15 @@ export class Stage {
         this.r.markDirty();
     }
 
+    setGender(gender) {
+        return this.enqueue(async () => {
+            await this.editor.setGender(gender);
+            this.sync(this.store.getState());
+            await this.realizeProps();
+            this.refresh?.();
+        });
+    }
+
     model(gender) {
         return ['F','M'].includes(gender) ? gender : this.fallbackGender;
     }

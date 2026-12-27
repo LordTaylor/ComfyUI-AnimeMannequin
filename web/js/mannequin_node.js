@@ -141,6 +141,9 @@ function openMannequinModal(node) {
 
         try {
             setStatus("Capturing...", "#FFA500");
+            // Close & Save may beat the initial iframe handshake.
+            if (!await applyOutputSize(iframe.contentWindow, w, h))
+                throw new Error("Cannot set output size");
             const { images, scene } = await invoke(iframe.contentWindow, "CaptureSnapshot", [], 20000);
             const serialized = JSON.stringify(scene);
 

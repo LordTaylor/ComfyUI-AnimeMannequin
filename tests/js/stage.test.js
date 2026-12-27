@@ -118,3 +118,11 @@ it('allows cancelling a solo replacement while B exists',async()=>{
         expect(stage.load).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
 });
+
+it('finishes the model swap and prop reload before the next stage operation',async()=>{
+    const r=rig('F'), events=[];
+    const editor={setGender:async gender=>{await Promise.resolve(); events.push(gender);}};
+    const stage=new Stage(editor,r,new AppStore(),async()=>events.push('props'));
+    await Promise.all([stage.setGender('M'),stage.enqueue(()=>events.push('switch'))]);
+    expect(events).toEqual(['M','props','switch']);
+});

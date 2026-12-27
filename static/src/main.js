@@ -151,7 +151,7 @@ customModelInput?.addEventListener('change', async e => {
         const nodeMap = await parseCustomGLB(buf);
         setCustomGLB(nodeMap);
         _customModelName = file.name;
-        await editor.buildMannequin('custom', null);
+        await stage.enqueue(() => editor.buildMannequin('custom', null));
         btnCustomModel.classList.add('active');
         btnCustomModel.title = `Custom: ${file.name} — click to replace`;
     } catch (err) {
@@ -219,12 +219,7 @@ btnGender?.addEventListener('click', async () => {
     const next = curGender === 'F' ? 'M' : 'F';
     showLoading(`Loading ${next === 'F' ? 'female' : 'male'} model…`);
     try {
-        await editor.setGender(next);
-        renderer.pins = null;
-        stage.sync(store.getState());
-        await realizeAllProps();
-        stage.refresh();
-        btnGender.textContent = next;
+        await stage.setGender(next);
     } finally {
         btnGender.disabled = false;
         hideLoading();

@@ -131,7 +131,8 @@ export class ComfyuiBridge {
 
                 // ── Gender ───────────────────────────────────────────────────
                 case 'SetGender':
-                    await this._editor.setGender(arg);
+                    if (this._editor.stage) await this._editor.stage.setGender(arg);
+                    else await this._editor.setGender(arg);
                     result = true;
                     break;
 
