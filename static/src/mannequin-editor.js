@@ -211,6 +211,7 @@ export class MannequinEditor {
     }
 
     getSceneData() {
+        if (this.stage) return this.stage.snapshot();
         return this._renderer.getSceneData(this._gender);
     }
 
@@ -240,7 +241,7 @@ export class MannequinEditor {
             this._history.execute(new ResetPoseCommand(prevPose, defPose), this._store);
         }
         const scene = defaultScene(this._gender);
-        this._renderer.applyScene(scene);
+        this._renderer.applyScene(this._renderer.partner ? { bones: scene.bones } : scene);
         this._deselect();
         this._renderer.markDirty();
     }
@@ -433,7 +434,7 @@ export class MannequinEditor {
         }
 
         const pickables = [];
-        this._renderer.scene.traverse(obj => {
+        this._renderer.mannequinRoot.traverse(obj => {
             if (obj.userData.isJoint || (obj.isMesh && obj.userData.boneName && !obj.userData.isJoint)) {
                 pickables.push(obj);
                 return;

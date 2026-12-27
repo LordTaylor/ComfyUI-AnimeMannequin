@@ -37,6 +37,7 @@ export class PoseLibrary {
     loadPose(id) {
         const pose = this._load().find(p => p.id === id);
         if (!pose) return;
+        if ((pose.scene.partner || pose.scene.position) && this._editor.stage) return this._editor.stage.restore(pose.scene, {confirmRemoval:true});
         // Route through editor so undo snapshot is saved before applying
         this._editor.applySceneWithUndo(pose.scene);
     }

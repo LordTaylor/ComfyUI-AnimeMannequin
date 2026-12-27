@@ -5,10 +5,10 @@ import { POSE_PRESETS, presetToPose, presetById } from '../../static/src/pose-pr
 import { BONE_NAMES } from '../../static/src/mannequin-model.js';
 
 describe('POSE_PRESETS data', () => {
-    it('has 13 presets with unique ids', () => {
-        expect(POSE_PRESETS).toHaveLength(13);
+    it('has 16 presets with unique ids', () => {
+        expect(POSE_PRESETS).toHaveLength(16);
         const ids = POSE_PRESETS.map(p => p.id);
-        expect(new Set(ids).size).toBe(13);
+        expect(new Set(ids).size).toBe(16);
     });
 
     it('every preset has a name and a basic|combat group', () => {

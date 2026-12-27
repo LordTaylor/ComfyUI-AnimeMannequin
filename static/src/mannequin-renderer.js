@@ -300,6 +300,7 @@ export class MannequinRenderer {
         if (state.jointColorMode !== prev.jointColorMode) {
             this._jointColorMode = state.jointColorMode;
             this._applyJointColorModeInternal(state.jointColorMode);
+            if (this.partner) this.partner.setJointColorMode(state.jointColorMode);
         }
 
         // Compare by JSON to detect actual value changes (proportions/bustCfg are always new objects)
@@ -340,7 +341,7 @@ export class MannequinRenderer {
     _applyJointColorModeInternal(mode) {
         this._applyJointColors(mode);
         if (this._skeletonLines) this._skeletonLines.visible = (mode === 'openpose' || mode === 'all');
-        this._scene.traverse(o => {
+        this._mannequinRoot.traverse(o => {
             if (o.userData.isJoint && !o.userData.isHitTarget) o.visible = (mode !== 'openpose');
         });
         this._applyChestJointVisibility();
@@ -421,6 +422,7 @@ export class MannequinRenderer {
     get props() { return this._props; }
 
     async buildMannequin(gender, sceneData) {
+        this.pins = null;
         this._gender = gender;
         this._mannequinRoot.traverse(obj => {
             obj.geometry?.dispose();
@@ -513,7 +515,7 @@ export class MannequinRenderer {
         // Map proportion name → uniform scale multiplier
         const scaleFor = { head, bust, hips, waist, legs, arms };
 
-        this._scene.traverse(obj => {
+        this._mannequinRoot.traverse(obj => {
             if (!obj.isMesh || !obj.userData._baseScale || obj.userData.isJoint || obj.userData.isHitTarget) return;
             const pg = obj.userData.proportionGroup;
             const bs = obj.userData._baseScale;
@@ -663,7 +665,10 @@ export class MannequinRenderer {
         };
     }
 
+    get actors() { return this.partner ? [this, this.partner] : [this]; }
+
     render(viewW, viewH) {
+        if (this.partner?._skeletonLines.visible) this.partner._updateSkeletonLines();
         if (this._skeletonLines?.visible) this._updateSkeletonLines();
         this._renderer.setSize(viewW, viewH);
         this._camera.aspect = viewW / viewH;
@@ -693,10 +698,13 @@ export class MannequinRenderer {
         // --- 3D REFERENCE render: body + COCO skeleton lines, no joint balls ---
         // Shown as the "openpose" output so users can see the pose on the body.
         setJointsVisible(false);
-        if (this._skeletonLines) this._skeletonLines.visible = true;
+        for (const actor of this.actors) {
+            actor._updateSkeletonLines();
+            actor._skeletonLines.visible = true;
+        }
         this._renderer.render(this._scene, this._camera);
         const refDataUrl = this._renderer.domElement.toDataURL('image/png');
-        if (this._skeletonLines) this._skeletonLines.visible = false;
+        for (const actor of this.actors) actor._skeletonLines.visible = false;
 
         // --- DEPTH render ---
         this._fitDepthCamera(W, H);
@@ -773,7 +781,7 @@ export class MannequinRenderer {
         gizmos.forEach(o => o.visible = true);
         setJointsVisible(true);
         this._grid.visible = true;
-        if (this._skeletonLines) this._skeletonLines.visible = (this._jointColorMode === 'openpose' || this._jointColorMode === 'all');
+        for (const actor of this.actors) actor._skeletonLines.visible = (this._jointColorMode === 'openpose' || this._jointColorMode === 'all');
         this._dirty = true;
         // pose   = 2D OpenPose skeleton on black bg   → for OpenPose ControlNet
         // openpose = 3D body + skeleton overlay        → visual reference
@@ -788,6 +796,11 @@ export class MannequinRenderer {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, W, H);
 
+        for (const actor of this.actors) actor._drawPose(ctx, W, H);
+        return canvas.toDataURL('image/png');
+    }
+
+    _drawPose(ctx, W, H) {
         // Project bone world positions to 2D screen coords
         const sp = new Map();
         const tmp = new THREE.Vector3();
@@ -849,7 +862,6 @@ export class MannequinRenderer {
 
         for (const side of ['L', 'R']) this._drawHand(ctx, this._computeHandKeypoints(side), W);
 
-        return canvas.toDataURL('image/png');
     }
 
     _captureHands(W, H) {
@@ -858,7 +870,9 @@ export class MannequinRenderer {
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, W, H);
-        for (const side of ['L', 'R']) this._drawHand(ctx, this._computeHandKeypoints(side), W);
+        for (const actor of this.actors) {
+            for (const side of ['L', 'R']) actor._drawHand(ctx, actor._computeHandKeypoints(side), W);
+        }
         return canvas.toDataURL('image/png');
     }
 
@@ -1006,6 +1020,7 @@ export class MannequinRenderer {
 
     _fitDepthCamera(W, H) {
         const bbox = new THREE.Box3().setFromObject(this._mannequinRoot);
+        if (this.partner) bbox.expandByObject(this.partner.mannequinRoot);
         const center = bbox.getCenter(new THREE.Vector3());
         const size   = bbox.getSize(new THREE.Vector3()).length();
         const dist   = this._camera.position.distanceTo(center);

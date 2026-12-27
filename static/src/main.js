@@ -1,3 +1,5 @@
+import { Stage } from './stage.js';
+import { mountStage } from './stage-controls.js';
 import * as THREE from '../lib/three.module.js';
 import { MannequinRenderer } from './mannequin-renderer.js';
 import { MannequinEditor }   from './mannequin-editor.js';
@@ -56,7 +58,7 @@ const objectsPanelApi = {
     },
     addUpload(filename, buf) {
         const missingMatch = propsController.missingProps()
-            .find(m => m.source === 'upload' && m.ref === filename);
+            .find(m => m.source === 'upload' && m.ref === filename && store.getState().props.some(p => p.id === m.id));
         if (missingMatch) {
             // recover the existing (missing) prop at its saved transform
             propsController.addUpload(missingMatch, buf).then(() => objectsPanel.refresh());
@@ -149,7 +151,7 @@ customModelInput?.addEventListener('change', async e => {
         const nodeMap = await parseCustomGLB(buf);
         setCustomGLB(nodeMap);
         _customModelName = file.name;
-        await editor.buildMannequin('custom', null);
+        await stage.enqueue(() => editor.buildMannequin('custom', null));
         btnCustomModel.classList.add('active');
         btnCustomModel.title = `Custom: ${file.name} — click to replace`;
     } catch (err) {
@@ -182,18 +184,20 @@ function showLoading(msg = 'Loading model…') {
 function hideLoading() { loadingOverlay?.classList.add('hidden'); }
 
 // ── Initial model load ─────────────────────────────────────────────────────────
+const stage = new Stage(editor, renderer, store, realizeAllProps);
 let initScene = null;
 try {
-    const sceneParam = params.get('scene');
-    if (sceneParam) initScene = jsonToScene(decodeURIComponent(sceneParam));
+    const sceneParam = new URLSearchParams(location.hash.slice(1)).get('scene') ?? params.get('scene');
+    if (sceneParam) {
+        const parsed = JSON.parse(sceneParam);
+        initScene = jsonToScene(JSON.stringify({...defaultScene(gender), ...parsed}));
+    }
 } catch { /* malformed */ }
 
 showLoading(`Loading ${gender === 'F' ? 'female' : 'male'} model…`);
 try {
-    if (initScene?.proportions) store.setProportions(initScene.proportions);
-    await editor.buildMannequin(gender, initScene ?? defaultScene(gender));
-    if (initScene?.props?.length) store.setState({ props: initScene.props });
-    await realizeAllProps();
+    await stage.restore(initScene ?? defaultScene(gender));
+    mountStage(stage);
     hideLoading();
 } catch (err) {
     if (loadingMsg) {
@@ -206,7 +210,7 @@ try {
 
 // ── Toolbar ────────────────────────────────────────────────────────────────────
 const btnGender = document.getElementById('btn-gender');
-if (btnGender) btnGender.textContent = gender;
+if (btnGender) btnGender.textContent = editor.gender;
 btnGender?.addEventListener('click', async () => {
     if (btnGender.disabled) return;
     btnGender.disabled = true;
@@ -215,8 +219,7 @@ btnGender?.addEventListener('click', async () => {
     const next = curGender === 'F' ? 'M' : 'F';
     showLoading(`Loading ${next === 'F' ? 'female' : 'male'} model…`);
     try {
-        await editor.setGender(next);
-        btnGender.textContent = next;
+        await stage.setGender(next);
     } finally {
         btnGender.disabled = false;
         hideLoading();
@@ -442,6 +445,7 @@ if (canvasWrap) new ResizeObserver(updateCropFrame).observe(canvasWrap);
 // ── Render loop ────────────────────────────────────────────────────────────────
 function loop() {
     requestAnimationFrame(loop);
+    stage.settle();
     editor.update();
     if (renderer._dirty && canvasWrap) {
         renderer.render(canvasWrap.clientWidth, canvasWrap.clientHeight);

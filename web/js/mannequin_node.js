@@ -39,7 +39,7 @@ function invoke(iframeWin, method, payload = [], timeoutMs = 5000) {
             if (d?.cmd === "mannequin" && d?.requestId === requestId) {
                 window.removeEventListener("message", handler);
                 clearTimeout(timer);
-                if (d.type === "error") reject(new Error(d.error));
+                if (d.type === "error") reject(new Error(d.error?.message ?? String(d.error)));
                 else resolve(d.payload);
             }
         }
@@ -85,7 +85,7 @@ function dataUrlToBlob(dataUrl) {
 async function uploadImage(dataUrl, filename) {
     const form = new FormData();
     form.append("image", dataUrlToBlob(dataUrl), filename);
-    form.append("overwrite", "true");
+    // Let ComfyUI allocate a new name when an older workflow uses this file.
     const resp = await api.fetchApi("/upload/image", { method: "POST", body: form });
     if (!resp.ok) throw new Error(`Upload failed: ${resp.status}`);
     const json = await resp.json();
@@ -95,7 +95,8 @@ async function uploadImage(dataUrl, filename) {
 
 function openMannequinModal(node) {
     const { w, h, g } = resolveNodeSize(node);
-    const savedScene = node.properties?.mannequin_scene;
+    const savedScene = node.widgets?.find(w => w.name === "scene")?.value?.trim()
+        || node.properties?.mannequin_scene;
 
     const overlay = document.createElement("div");
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;z-index:10000;";
@@ -110,7 +111,7 @@ function openMannequinModal(node) {
 
     // Build iframe URL
     let src = `${EDITOR_URL}?mode=comfyui&gender=${g}`;
-    if (savedScene) src += `&scene=${encodeURIComponent(savedScene)}`;
+    if (savedScene) src += `#scene=${encodeURIComponent(savedScene)}`;
 
     const iframe = document.createElement("iframe");
     iframe.src = src;
@@ -140,13 +141,19 @@ function openMannequinModal(node) {
 
         try {
             setStatus("Capturing...", "#FFA500");
-            const images = await invoke(iframe.contentWindow, "MakeImages", [], 20000);
+            // Close & Save may beat the initial iframe handshake.
+            if (!await applyOutputSize(iframe.contentWindow, w, h))
+                throw new Error("Cannot set output size");
+            const { images, scene } = await invoke(iframe.contentWindow, "CaptureSnapshot", [], 20000);
+            const serialized = JSON.stringify(scene);
 
-            // Upload pose + depth + canny
-            const poseFile     = await uploadImage(images.pose,     "mannequin_pose.png");
-            const depthFile    = await uploadImage(images.depth,    "mannequin_depth.png");
-            const cannyFile    = images.canny    ? await uploadImage(images.canny,    "mannequin_canny.png")    : "";
-            const openposeFile = images.openpose ? await uploadImage(images.openpose, "mannequin_openpose.png") : "";
+            // Group all maps from this save. crypto.randomUUID needs HTTPS on a LAN.
+            const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                b => b.toString(16).padStart(2, "0")).join("");
+            const poseFile     = await uploadImage(images.pose,     `mannequin_${id}_pose.png`);
+            const depthFile    = await uploadImage(images.depth,    `mannequin_${id}_depth.png`);
+            const cannyFile    = images.canny    ? await uploadImage(images.canny,    `mannequin_${id}_canny.png`)    : "";
+            const openposeFile = images.openpose ? await uploadImage(images.openpose, `mannequin_${id}_openpose.png`) : "";
 
             // Update node widgets
             const pw = node.widgets?.find(w => w.name === "pose_file");
@@ -157,11 +164,12 @@ function openMannequinModal(node) {
             if (dw) dw.value = depthFile;
             if (cw) cw.value = cannyFile;
             if (ow) ow.value = openposeFile;
+            // A stale inline API scene would override the new PNGs.
+            const inlineScene = node.widgets?.find(w => w.name === "scene");
+            if (inlineScene) inlineScene.value = "";
 
-            // Save scene for restore
-            const scene = await invoke(iframe.contentWindow, "GetSceneData", [], 5000);
             node.properties = node.properties || {};
-            node.properties.mannequin_scene = JSON.stringify(scene);
+            node.properties.mannequin_scene = serialized;
 
             // Update thumbnail
             if (node._thumbnailImg) node._thumbnailImg.src = images.pose;

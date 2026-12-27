@@ -95,8 +95,8 @@ class AnimeMannequinNode:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "width":  ("INT", {"default": 768, "min": 64, "max": 2048, "step": 64}),
-                "height": ("INT", {"default": 1024, "min": 64, "max": 2048, "step": 64}),
+                "width":  ("INT", {"default": 768, "min": 64, "max": 2048, "step": 16}),
+                "height": ("INT", {"default": 1024, "min": 64, "max": 2048, "step": 16}),
                 "gender": (["F", "M"],),
             },
             "optional": {
@@ -141,6 +141,7 @@ class AnimeMannequinNode:
     ):
         # ── Path 1: scene JSON provided → server-side render ────────────────
         if scene.strip():
+            scene_obj = None
             # Patch gender into scene JSON if not already set
             try:
                 scene_obj = json.loads(scene)
@@ -150,6 +151,8 @@ class AnimeMannequinNode:
             except Exception:
                 scene_str = scene
 
+            if isinstance(scene_obj, dict) and scene_obj.get("partner"):
+                raise ValueError("For two actors, open Mannequin Editor and use Close & Save to capture both rigs.")
             rendered = _render_from_scene(scene_str, width, height)
             if rendered:
                 # headless_render.js uses FK convention: R arm at +X → right side of image
@@ -226,10 +229,34 @@ class AnimeMannequinNode:
         return (pose, depth, canny, openpose)
 
 
+class MannequinDepthGuide:
+    """Keep control and latent dimensions in sync, even after a pose change."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"depth": ("IMAGE",)}}
+
+    RETURN_TYPES = ("IMAGE", "INT", "INT")
+    RETURN_NAMES = ("depth", "width", "height")
+    CATEGORY = "image/mannequin"
+    FUNCTION = "prepare"
+
+    def prepare(self, depth):
+        _, height, width, _ = depth.shape
+        if width % 16 or height % 16:
+            raise ValueError("MOSS requires width and height divisible by 16.")
+        for frame in depth:
+            if not (frame.max() > frame.min()):
+                raise ValueError("Empty depth map. Open Mannequin Editor and use Close & Save.")
+        return depth, width, height
+
+
 NODE_CLASS_MAPPINGS = {
+    "MannequinDepthGuide": MannequinDepthGuide,
     "AnimeMannequinNode": AnimeMannequinNode,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "MannequinDepthGuide": "Mannequin Depth Guide (MOSS)",
     "AnimeMannequinNode": "Anime Mannequin",
 }

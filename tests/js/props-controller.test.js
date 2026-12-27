@@ -68,3 +68,16 @@ describe('PropsController', () => {
         expect(c.missingProps().map(p=>p.id)).toEqual(['p6']);
     });
 });
+
+it('finishes loading on the original rig after switching actors', async () => {
+    const active = fakeRenderer(), parked = fakeRenderer();
+    active.mannequinRoot = {};
+    active.actors = [active, parked];
+    const c = new PropsController(active, {loadLibraryProp: async () => fakeObj()});
+    const pending = c.realize(prop());
+    parked.mannequinRoot = active.mannequinRoot;
+    active.mannequinRoot = {};
+    await pending;
+    expect(parked.attachProp).toHaveBeenCalledOnce();
+    expect(active.attachProp).not.toHaveBeenCalled();
+});

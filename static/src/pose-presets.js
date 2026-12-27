@@ -53,6 +53,24 @@ export const POSE_PRESETS = [
         upper_arm_L: [25, 0, 0], upper_arm_R: [-25, 0, 0],
     } },
     // ── Combat (body only — weapon/shield attached as a prop) ──────────────────
+    { id: 'guard', name: 'Boks — garda', group: 'combat', angles: {
+        chest: [7, -15, 0], head: [5, 15, 0],
+        upper_arm_L: [-38, 0, -19], upper_arm_R: [-30, 0, 18],
+        forearm_L: [-119, 18, -12], forearm_R: [-126, -18, 12],
+        thigh_L: [-24, 0, 8], shin_L: [27, 0, 0], thigh_R: [6, 0, -10], shin_R: [14, 0, 0],
+    } },
+    { id: 'jab', name: 'Boks — lewy prosty', group: 'combat', angles: {
+        chest: [8, -24, 0], head: [-5, 24, 0],
+        upper_arm_L: [-102, 0, -26], forearm_L: [-7, 0, 0],
+        upper_arm_R: [-32, 0, 18], forearm_R: [-120, -20, 12],
+        thigh_L: [-30, 0, 10], shin_L: [26, 0, 0], thigh_R: [12, 0, -10],
+    } },
+    { id: 'kick', name: 'Kopnięcie frontalne', group: 'combat', angles: {
+        spine: [-13, 0, 0], upper_arm_L: [-40, 0, 12], upper_arm_R: [8, 0, -44],
+        forearm_L: [-95, 0, -20], forearm_R: [-40, 0, 0],
+        thigh_L: [-103, 0, 5], shin_L: [16, 0, 0], foot_L: [22, 0, 0],
+        thigh_R: [-10, 0, -6], shin_R: [11, 0, 0],
+    } },
     { id: 'rifle', name: 'Strzelecka — karabin', group: 'combat', angles: {
         upper_arm_L: [-70, 0, 12], forearm_L: [45, 0, 0],
         upper_arm_R: [-62, 0, -12], forearm_R: [65, 0, 0],

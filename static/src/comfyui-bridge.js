@@ -71,8 +71,9 @@ export class ComfyuiBridge {
                     result = this._editor.getSceneData();
                     break;
                 case 'SetSceneData':
-                    // applySceneWithUndo saves a snapshot so agent changes are undoable
-                    this._editor.applySceneWithUndo(arg);
+                    // Full replacements use Previous scene. Partial poses use actor undo.
+                    if ((arg.partner || arg.position) && this._editor.stage) await this._editor.stage.restore(arg);
+                    else this._editor.applySceneWithUndo(arg);
                     result = true;
                     break;
                 case 'ResetPose':
@@ -97,23 +98,22 @@ export class ComfyuiBridge {
                     // arg = { name: string, quaternion: [x,y,z,w] }
                     const bone = this._renderer.bones.get(arg?.name);
                     if (!bone) throw Object.assign(new Error(`Bone not found: ${arg?.name}`), { code: 'BONE_NOT_FOUND' });
-                    const [x, y, z, w] = arg.quaternion;
-                    bone.quaternion.set(x, y, z, w);
-                    this._editor._saveUndoSnapshot();
-                    this._renderer.markDirty();
+                    const { bones } = this._renderer.getSceneData();
+                    bones[arg.name] = {rotation:arg.quaternion};
+                    this._editor.applySceneWithUndo({bones});
                     result = true;
                     break;
                 }
                 case 'SetBones': {
                     // arg = { boneName: [x,y,z,w], ... }  — atomic batch, unspecified bones unchanged
                     const skipped = [];
+                    const { bones } = this._renderer.getSceneData();
                     for (const [name, qArr] of Object.entries(arg ?? {})) {
                         const bone = this._renderer.bones.get(name);
                         if (!bone) { skipped.push(name); continue; }
-                        bone.quaternion.set(...qArr);
+                        bones[name] = {rotation:qArr};
                     }
-                    this._editor._saveUndoSnapshot();
-                    this._renderer.markDirty();
+                    this._editor.applySceneWithUndo({bones});
                     result = { ok: true, skipped };
                     break;
                 }
@@ -131,11 +131,21 @@ export class ComfyuiBridge {
 
                 // ── Gender ───────────────────────────────────────────────────
                 case 'SetGender':
-                    await this._editor.setGender(arg);
+                    if (this._editor.stage) await this._editor.stage.setGender(arg);
+                    else await this._editor.setGender(arg);
                     result = true;
                     break;
 
                 // ── Capture ──────────────────────────────────────────────────
+                case 'CaptureSnapshot':
+                    if (this._editor.stage) await this._editor.stage.pending;
+                    this._editor.stage?.settle();
+                    // Both operations are synchronous, so input cannot interleave.
+                    result = {
+                        images: this._renderer.captureImages(),
+                        scene: this._editor.getSceneData(),
+                    };
+                    break;
                 case 'MakeImages':
                     result = this._renderer.captureImages();
                     break;
@@ -163,11 +173,11 @@ export class ComfyuiBridge {
                             'GetBoneRotation','RotateBone','SetBones',
                             'GetCamera','SetCamera',
                             'SetGender',
-                            'MakeImages',
+                            'MakeImages','CaptureSnapshot',
                             'RandomPose',
                             'GetBoneNames','GetSkeleton','GetCapabilities',
                         ],
-                        timeoutHints: { MakeImages: 20000, SetGender: 15000 },
+                        timeoutHints: { CaptureSnapshot: 20000, MakeImages: 20000, SetGender: 15000 },
                     };
                     break;
 
