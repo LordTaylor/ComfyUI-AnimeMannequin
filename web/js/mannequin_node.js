@@ -7,21 +7,68 @@ const EDITOR_URL = "/mannequin_editor/index.html";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Resolve width/height — follows upstream links (same as OpenPoseEditor fix)
-function readUpstreamNumber(node, inputName) {
-    const input = node.inputs?.find(i => i.name === inputName);
-    if (!input || input.link == null) return null;
-    const link = app.graph.links?.[input.link];
-    if (!link) return null;
-    const src = app.graph.getNodeById?.(link.origin_id);
-    return src?.widgets?.find(w => typeof w.value === "number")?.value ?? null;
+// Keep generated frames local to the node and link that produced them.
+const backgrounds = new WeakMap();
+
+function inputLink(node, name) {
+    const input = node.inputs?.find(i => i.name === name);
+    return input?.link == null ? null : node.graph?.links?.[input.link];
 }
 
-function resolveNodeSize(node) {
-    const w = readUpstreamNumber(node, "width")  ?? node.widgets?.find(w => w.name === "width")?.value  ?? 768;
-    const h = readUpstreamNumber(node, "height") ?? node.widgets?.find(w => w.name === "height")?.value ?? 1024;
+function resolveNodeSize(node, image = null) {
+    const background = inputLink(node, "background");
+    const last = backgrounds.get(node);
+    let unresolved = false;
+    function dimension(name, fallback) {
+        const link = inputLink(node, name);
+        const value = node.widgets?.find(w => w.name === name)?.value ?? fallback;
+        if (!link) return value;
+        const src = node.graph.getNodeById(link.origin_id);
+        if (!background || src?.type === "PrimitiveInt" || src?.type === "PrimitiveNode") {
+            const number = src?.widgets?.find(w => typeof w.value === "number");
+            if (number) return number.value;
+        }
+        // Get Image Size may feed both inputs. Follow its actual output slot.
+        if (image && src?.type === "GetImageSize") {
+            const from = inputLink(src, "image");
+            if (from && from.origin_id === background.origin_id && from.origin_slot === background.origin_slot) {
+                if (link.origin_slot === 0) return image.width;
+                if (link.origin_slot === 1) return image.height;
+            }
+        }
+        if (background && last?.link === background.id && last.links[name] === link.id)
+            return last[name];
+        if (background) unresolved = true;
+        return value;
+    }
+    const w = dimension("width", 768);
+    const h = dimension("height", 1024);
     const g = node.widgets?.find(w => w.name === "gender")?.value ?? "F";
-    return { w, h, g };
+    return { w, h, g, unresolved };
+}
+
+function backgroundFile(node, link) {
+    const source = node.graph.getNodeById(link.origin_id);
+    if (source?.type === "LoadImage") {
+        const value = source.widgets?.find(w => w.name === "image")?.value;
+        if (typeof value !== "string" || !value) return null;
+        const path = value.replaceAll("\\", "/").split("/");
+        return { filename: path.pop(), subfolder: path.join("/"), type: "input" };
+    }
+    const last = backgrounds.get(node);
+    return last?.link === link.id ? last.image : null;
+}
+
+async function showBackground(win, file) {
+    const params = new URLSearchParams(file);
+    const response = await api.fetchApi("/view?" + params, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error("Cannot load background");
+    const url = URL.createObjectURL(await response.blob());
+    try {
+        return await invoke(win, "SetBackground", [url], 10000);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
 }
 
 // postMessage invoke with requestId (matches comfyui-bridge.js protocol)
@@ -34,7 +81,7 @@ function invoke(iframeWin, method, payload = [], timeoutMs = 5000) {
             reject(new Error(`Timeout: ${method}`));
         }, timeoutMs);
         function handler(e) {
-            if (e.origin !== window.location.origin) return;
+            if (e.origin !== window.location.origin || e.source !== iframeWin) return;
             const d = e.data;
             if (d?.cmd === "mannequin" && d?.requestId === requestId) {
                 window.removeEventListener("message", handler);
@@ -94,7 +141,11 @@ async function uploadImage(dataUrl, filename) {
 }
 
 function openMannequinModal(node) {
-    const { w, h, g } = resolveNodeSize(node);
+    const original = resolveNodeSize(node);
+    let { w, h, g } = original;
+    const link = inputLink(node, "background");
+    const canResize = !node.inputs?.some(i => ["width", "height"].includes(i.name) && i.link != null);
+    let match = null;
     const savedScene = node.widgets?.find(w => w.name === "scene")?.value?.trim()
         || node.properties?.mannequin_scene;
 
@@ -114,11 +165,18 @@ function openMannequinModal(node) {
     if (savedScene) src += `#scene=${encodeURIComponent(savedScene)}`;
 
     const iframe = document.createElement("iframe");
+    // The editor disables its save button as soon as it posts UserSaved.
+    // Wait for the background and size handshake before accepting that click.
+    iframe.inert = true;
     iframe.src = src;
     iframe.style.cssText = "flex:1;border:none;width:100%;";
 
     container.appendChild(iframe);
-    container.appendChild(statusBar);
+    const footer = document.createElement("div");
+    footer.style.cssText = "display:flex;align-items:center;background:#111";
+    statusBar.style.flex = "1";
+    footer.appendChild(statusBar);
+    container.appendChild(footer);
     overlay.appendChild(container);
     document.body.appendChild(overlay);
 
@@ -127,21 +185,22 @@ function openMannequinModal(node) {
     function cleanup() {
         window.removeEventListener("message", onMessage);
         window.removeEventListener("keydown", keyHandler);
+        iframe.contentWindow?.removeEventListener("keydown", keyHandler);
     }
 
     // Listen for UserSaved event from editor
     async function onMessage(e) {
-        if (e.origin !== window.location.origin) return;
+        if (e.origin !== window.location.origin || e.source !== iframe.contentWindow) return;
         const d = e.data;
         if (!d || d.cmd !== "mannequin") return;
         if (d.method !== "UserSaved") return;
-        if (closing) return;
+        if (closing || iframe.inert) return;
+        if (match) match.disabled = true;
         closing = true;
         console.log("[AnimeMannequin] UserSaved received, capturing…");
 
         try {
             setStatus("Capturing...", "#FFA500");
-            // Close & Save may beat the initial iframe handshake.
             if (!await applyOutputSize(iframe.contentWindow, w, h))
                 throw new Error("Cannot set output size");
             const { images, scene } = await invoke(iframe.contentWindow, "CaptureSnapshot", [], 20000);
@@ -170,6 +229,11 @@ function openMannequinModal(node) {
 
             node.properties = node.properties || {};
             node.properties.mannequin_scene = serialized;
+            if (match) {
+                node.properties.matchBackground = match.checked;
+                node.widgets.find(i => i.name === "width").value = w;
+                node.widgets.find(i => i.name === "height").value = h;
+            }
 
             // Update thumbnail
             if (node._thumbnailImg) node._thumbnailImg.src = images.pose;
@@ -184,24 +248,72 @@ function openMannequinModal(node) {
             setStatus(`Error: ${err.message} — click Close & Save to retry`, "#f44");
             // Do NOT call cleanup() here — leave listener registered so user can retry
             closing = false;
+            if (match) match.disabled = false;
         }
     }
     window.addEventListener("message", onMessage);
 
-    iframe.onload = async () => {
-        console.log("[AnimeMannequin] iframe loaded, waiting for bridge…");
-        const ready = await waitForEditorReady(iframe.contentWindow);
-        if (!ready) { setStatus("Editor failed to load", "#f44"); console.error("[AnimeMannequin] bridge never responded"); return; }
+    async function updateSize() {
+        iframe.inert = true;
+        if (match) match.disabled = true;
         const sized = await applyOutputSize(iframe.contentWindow, w, h);
-        setStatus(
-            sized ? `Ready - ${w}x${h} - pose then Close & Save` : `Ready (size ${w}x${h} may not have applied)`,
-            sized ? "#4CAF50" : "#FFA500"
-        );
+        setStatus(sized ? `Ready · ${w} × ${h} · pose then Close & Save` : "Check output size before saving",
+            sized ? "#4CAF50" : "#FFA500");
+        if (match) match.disabled = false;
+        iframe.inert = false;
+    }
+
+    iframe.onload = async () => {
+        const win = iframe.contentWindow;
+        win.addEventListener("keydown", keyHandler);
+        if (!await waitForEditorReady(win)) {
+            setStatus("Editor failed to load", "#f44");
+            return;
+        }
+        let warning = "";
+        if (link) {
+            const file = backgroundFile(node, link);
+            if (!file) {
+                warning = "Run the workflow once, then reopen the editor to see the background.";
+            } else {
+                try {
+                    const image = await showBackground(win, file);
+                    if (!canResize) {
+                        const size = resolveNodeSize(node, image);
+                        w = size.w;
+                        h = size.h;
+                        if (size.unresolved)
+                            warning = "Run the workflow and reopen the editor to resolve the linked dimensions.";
+                    } else {
+                        const scale = Math.min(1, 2048 / Math.max(image.width, image.height));
+                        const fit = n => Math.max(64, Math.round(n * scale / 16) * 16);
+                        const label = document.createElement("label");
+                        label.style.cssText = "display:flex;align-items:center;gap:6px;color:#ddd;font-size:12px;padding:0 12px;cursor:pointer";
+                        match = document.createElement("input");
+                        match.type = "checkbox";
+                        match.checked = node.properties?.matchBackground !== false;
+                        label.append(match, "Match image size");
+                        footer.appendChild(label);
+                        const resize = () => {
+                            w = match.checked ? fit(image.width) : original.w;
+                            h = match.checked ? fit(image.height) : original.h;
+                        };
+                        resize();
+                        match.onchange = () => { resize(); updateSize(); };
+                    }
+                } catch {
+                    warning = "Background unavailable. Check the image or run again, then reopen the editor.";
+                }
+            }
+        }
+        if (!overlay.isConnected) return;
+        await updateSize();
+        if (warning) setStatus(warning, "#FFA500");
     };
 
     // ESC to cancel
     const keyHandler = e => {
-        if (e.key === "Escape") { cleanup(); overlay.remove(); }
+        if (!closing && !e.defaultPrevented && e.key === "Escape") { cleanup(); overlay.remove(); }
     };
     window.addEventListener("keydown", keyHandler);
 }
@@ -211,6 +323,21 @@ app.registerExtension({
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== NODE_NAME) return;
+
+        const executed = nodeType.prototype.onExecuted;
+        nodeType.prototype.onExecuted = function (output) {
+            executed?.apply(this, arguments);
+            const ref = output?.mannequin_background?.[0];
+            const link = inputLink(this, "background");
+            if (!ref || !link || (ref.links.background != null && ref.links.background !== link.id)) return;
+            // Nested nodes have no top-level workflow entry. Remember their
+            // local dimension links for this execution, never a global ID.
+            const links = ref.links.background != null ? ref.links : {
+                width: inputLink(this, "width")?.id,
+                height: inputLink(this, "height")?.id,
+            };
+            backgrounds.set(this, { ...ref, links, link: link.id });
+        };
 
         const orig = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {

@@ -5,7 +5,8 @@ let _idCounter = 0;
 function genId() { return `req-${Date.now()}-${++_idCounter}`; }
 
 export class ComfyuiBridge {
-    constructor(editor, renderer) {
+    constructor(editor, renderer, setBackground = null) {
+        this._setBackground = setBackground;
         this._editor   = editor;
         this._renderer = renderer;
         this._pending  = new Map(); // requestId → { resolve, reject, timer }
@@ -48,6 +49,10 @@ export class ComfyuiBridge {
             switch (msg.method) {
 
                 // ── Size / output ────────────────────────────────────────────
+                case 'SetBackground':
+                    if (source !== window.parent || !this._setBackground) throw new Error('Background not available');
+                    result = await this._setBackground(arg);
+                    break;
                 case 'GetWidth':
                     result = this._renderer.outputWidth;
                     break;
@@ -168,7 +173,7 @@ export class ComfyuiBridge {
                         bones: BONE_NAMES,
                         methods: [
                             'GetWidth','GetHeight','GetOutputSize',
-                            'OutputWidth','OutputHeight',
+                            'OutputWidth','OutputHeight','SetBackground',
                             'GetSceneData','SetSceneData','ResetPose','MirrorPose',
                             'GetBoneRotation','RotateBone','SetBones',
                             'GetCamera','SetCamera',
