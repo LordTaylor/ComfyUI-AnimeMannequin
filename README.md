@@ -49,6 +49,14 @@ No Python dependencies beyond what ComfyUI already provides.
 4. Pose the model, then click **Close & Save**
 5. The node outputs `pose_image`, `depth_image`, `canny_image`, `openpose_image` — connect to ControlNet
 
+### Place a mannequin on a background
+
+Connect **Load Image → background** and open the editor. For an image produced by another node, run the workflow first and reopen the editor. You see the first frame from the last run. Run again after changing the source or reopening a saved workflow.
+
+**Match image size** fits the frame to the picture by default (multiples of 16, 64–2048 px). Turn it off to keep your own dimensions. Linked width or height takes priority. **Get Image Size** from the same picture works immediately. For computed dimensions run the workflow and reopen the editor. **Close & Save** applies the size. Escape cancels the edit.
+
+The picture stays behind the actors in the editor. It is never baked into the four control maps. Leave the input disconnected for the original editor.
+
 ---
 
 ## Custom models

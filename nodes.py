@@ -105,7 +105,9 @@ class AnimeMannequinNode:
                 "depth_file":    ("STRING", {"default": ""}),
                 "canny_file":    ("STRING", {"default": ""}),
                 "openpose_file": ("STRING", {"default": ""}),
-            }
+                "background": ("IMAGE", {"tooltip": "Reference behind the actors in the editor only. Run once for generated images."}),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID", "prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
 
     RETURN_TYPES  = ("IMAGE", "IMAGE", "IMAGE", "IMAGE")
@@ -138,7 +140,37 @@ class AnimeMannequinNode:
         depth_file: str = "",
         canny_file: str = "",
         openpose_file: str = "",
+        background=None,
+        unique_id=None,
+        prompt=None,
+        extra_pnginfo=None,
     ):
+        outputs = self._maps(width, height, gender, scene, pose_file, depth_file, canny_file, openpose_file)
+        if background is None or not prompt:
+            return outputs
+
+        # Prompt IDs can differ from visible node IDs (reroutes, bypassed
+        # nodes, subgraphs). Echo the UI link when available to reject late
+        # results if the editor was rewired during execution.
+        workflow = (extra_pnginfo or {}).get("workflow") or {}
+        ui_node = next((n for n in workflow.get("nodes", []) if str(n["id"]) == str(unique_id)), {})
+        links = {i["name"]: i.get("link") for i in ui_node.get("inputs", []) if i.get("link") is not None}
+        link = prompt.get(str(unique_id), {}).get("inputs", {}).get("background")
+        source = prompt.get(str(link[0]), {}) if isinstance(link, (tuple, list)) and link else {}
+        filename = source.get("inputs", {}).get("image")
+        if source.get("class_type") == "LoadImage" and isinstance(filename, str):
+            # Reuse the input file, including for a bypassed chain.
+            folder, name = os.path.split(filename)
+            image = {"filename": name, "subfolder": folder, "type": "input"}
+        else:
+            from nodes import PreviewImage
+
+            saved = PreviewImage().save_images(background[:1], filename_prefix="Mannequin/Background")
+            image = saved["ui"]["images"][0]
+        preview = {"links": links, "image": image, "width": width, "height": height}
+        return {"ui": {"mannequin_background": [preview]}, "result": outputs}
+
+    def _maps(self, width, height, gender, scene, pose_file, depth_file, canny_file, openpose_file):
         # ── Path 1: scene JSON provided → server-side render ────────────────
         if scene.strip():
             scene_obj = None

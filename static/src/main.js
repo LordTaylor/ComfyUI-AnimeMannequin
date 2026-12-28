@@ -340,10 +340,36 @@ store.subscribe(state => {
     frame.style.outlineColor = `rgba(0,0,0,${Math.min(1, cfOpacity * 0.65)})`;
 });
 
+// Separate from the manual tracing overlay. This image is transient, sits
+// below WebGL, and never enters pose history, the scene JSON or the maps.
+let plate = null;
+async function setBackground(url) {
+    if (!url && plate) {
+        plate.remove();
+        plate = null;
+        canvas.style.position = canvas.style.left = canvas.style.top = '';
+        renderer.markDirty();
+        return true;
+    }
+    if (typeof url !== 'string' || !url.startsWith('blob:' + location.origin + '/'))
+        throw new Error('Invalid background source');
+    const img = new Image();
+    img.id = 'input-background';
+    img.style.cssText = 'position:absolute;object-fit:contain;pointer-events:none';
+    img.src = url;
+    await img.decode();
+    plate?.remove();
+    plate = img;
+    canvas.before(plate);
+    canvas.style.position = 'absolute';
+    renderer.markDirty();
+    return { width: img.naturalWidth, height: img.naturalHeight };
+}
+
 // ── ComfyUI mode ───────────────────────────────────────────────────────────────
 if (mode === 'comfyui') {
     // Bridge first — the node depends on it; nothing below may block its creation.
-    new ComfyuiBridge(editor, renderer);
+    new ComfyuiBridge(editor, renderer, setBackground);
     const statusBar = document.getElementById('status-bar');
     const statusEl  = document.getElementById('status');
     if (statusBar) statusBar.style.display = 'block';
@@ -438,9 +464,15 @@ function updateCropFrame() {
     cropFrame.style.top    = fY + 'px';
     cropFrame.style.width  = Math.round(fW) + 'px';
     cropFrame.style.height = Math.round(fH) + 'px';
+    if (plate) {
+        plate.style.left = canvas.style.left = cropFrame.style.left;
+        plate.style.top = canvas.style.top = cropFrame.style.top;
+        plate.style.width = cropFrame.style.width;
+        plate.style.height = cropFrame.style.height;
+    }
 }
 
-if (canvasWrap) new ResizeObserver(updateCropFrame).observe(canvasWrap);
+if (canvasWrap) new ResizeObserver(() => renderer.markDirty()).observe(canvasWrap);
 
 // ── Render loop ────────────────────────────────────────────────────────────────
 function loop() {
@@ -448,8 +480,12 @@ function loop() {
     stage.settle();
     editor.update();
     if (renderer._dirty && canvasWrap) {
-        renderer.render(canvasWrap.clientWidth, canvasWrap.clientHeight);
         updateCropFrame();
+        // Keep the viewport, ray casting and capture camera on the same
+        // aspect ratio when placing actors over an input image.
+        const viewport = plate ? cropFrame : canvasWrap;
+        if (viewport.offsetWidth && viewport.offsetHeight)
+            renderer.render(viewport.offsetWidth, viewport.offsetHeight, !!plate);
     }
 }
 loop();

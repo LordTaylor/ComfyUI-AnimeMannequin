@@ -215,7 +215,8 @@ export class MannequinRenderer {
         this._outputWidth  = 768;
         this._outputHeight = 1024;
 
-        this._renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        this._renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        this._renderer.setClearAlpha(1); // Preserve opaque capture defaults.
         this._renderer.setPixelRatio(window.devicePixelRatio);
 
         // Depth render target
@@ -667,13 +668,29 @@ export class MannequinRenderer {
 
     get actors() { return this.partner ? [this, this.partner] : [this]; }
 
-    render(viewW, viewH) {
+    render(viewW, viewH, withBackground = false) {
         if (this.partner?._skeletonLines.visible) this.partner._updateSkeletonLines();
         if (this._skeletonLines?.visible) this._updateSkeletonLines();
         this._renderer.setSize(viewW, viewH);
         this._camera.aspect = viewW / viewH;
         this._camera.updateProjectionMatrix();
-        this._renderer.render(this._scene, this._camera);
+        // Only the interactive viewport is transparent. Snapshot passes use
+        // their original solid clear colors and never see the reference.
+        const background = this._scene.background;
+        const grid = this._grid.visible;
+        const alpha = this._renderer.getClearAlpha();
+        try {
+            if (withBackground) {
+                this._scene.background = null;
+                this._grid.visible = false;
+                this._renderer.setClearAlpha(0);
+            }
+            this._renderer.render(this._scene, this._camera);
+        } finally {
+            this._scene.background = background;
+            this._grid.visible = grid;
+            this._renderer.setClearAlpha(alpha);
+        }
         this._dirty = false;
     }
 
